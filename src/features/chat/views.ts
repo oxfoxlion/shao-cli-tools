@@ -67,21 +67,26 @@ export async function readLine(prompt: string, defaultValue?: string): Promise<s
   })
 }
 
+// Message content often contains embedded \n (paragraph breaks in AI replies). Each
+// entry returned here must correspond to exactly one terminal row once printed, so
+// paragraphs are wrapped independently instead of letting \n flow into a chunk.
 function wrapText(text: string, maxCols: number): string[] {
   const lines: string[] = []
-  let current = ''
-  let width = 0
-  for (const ch of text) {
-    const w = charWidth(ch.codePointAt(0) ?? 0)
-    if (width + w > maxCols && current !== '') {
-      lines.push(current)
-      current = ''
-      width = 0
+  for (const paragraph of text.split('\n')) {
+    let current = ''
+    let width = 0
+    for (const ch of paragraph) {
+      const w = charWidth(ch.codePointAt(0) ?? 0)
+      if (width + w > maxCols && current !== '') {
+        lines.push(current)
+        current = ''
+        width = 0
+      }
+      current += ch
+      width += w
     }
-    current += ch
-    width += w
+    lines.push(current)
   }
-  lines.push(current)
   return lines.length > 0 ? lines : ['']
 }
 
@@ -107,11 +112,12 @@ function buildDisplayLines(messages: ChatMessage[], cols: number): DisplayLine[]
   return lines
 }
 
-// header 2 + status 1 + hint 1 + input 1
-const CHAT_SCREEN_OVERHEAD = 5
+// fixed height, same as the Bible chapter reader's availLines — not derived from
+// terminal size, so the compose screen stays compact regardless of window height
+const CHAT_VISIBLE_LINES = 5
 
 function chatWindowSize(): number {
-  return Math.max(3, (process.stdout.rows ?? 24) - CHAT_SCREEN_OVERHEAD)
+  return CHAT_VISIBLE_LINES
 }
 
 export interface ChatScreenOptions {
@@ -251,12 +257,10 @@ export async function showSessionList(sessions: ChatSession[]): Promise<SessionL
 export async function showFullHistory(sessionName: string, messages: ChatMessage[]): Promise<void> {
   const cols = process.stdout.columns ?? 80
   const lines = buildDisplayLines(messages, cols - 2)
-  // overhead: header 2 + blank 1 + hint 1 = 4
-  const OVERHEAD = 4
-  let offset = Math.max(0, lines.length - listPageSize(OVERHEAD))
+  const PAGE = CHAT_VISIBLE_LINES
+  let offset = Math.max(0, lines.length - PAGE)
 
   const render = (): void => {
-    const PAGE = listPageSize(OVERHEAD)
     clearScreen()
     hideCursor()
     process.stdout.write(chalk.bold(`AI 對話 — ${sessionName}（完整紀錄）\n\n`))
@@ -274,7 +278,6 @@ export async function showFullHistory(sessionName: string, messages: ChatMessage
   while (true) {
     render()
     const key = await waitForKey()
-    const PAGE = listPageSize(OVERHEAD)
     if (key === 'q' || key === 'ctrl+c' || key === 'enter') return
     else if (key === 'up') offset = Math.max(0, offset - 1)
     else if (key === 'down') offset = Math.min(Math.max(0, lines.length - PAGE), offset + 1)
