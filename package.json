@@ -5,7 +5,7 @@
   "type": "module",
   "main": "dist/index.js",
   "bin": {
-    "shao-cli-tools": "./dist/index.js"
+    "shao-cli-tools": "dist/index.js"
   },
   "scripts": {
     "dev": "tsx src/index.ts",
