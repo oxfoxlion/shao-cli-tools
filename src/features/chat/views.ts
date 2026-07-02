@@ -107,33 +107,26 @@ function buildDisplayLines(messages: ChatMessage[], cols: number): DisplayLine[]
   return lines
 }
 
-// header 2 + scroll-indicator 1 + status 1 + hint 1 + input 1
-const CHAT_SCREEN_OVERHEAD = 6
+// header 2 + status 1 + hint 1 + input 1
+const CHAT_SCREEN_OVERHEAD = 5
 
 function chatWindowSize(): number {
   return Math.max(3, (process.stdout.rows ?? 24) - CHAT_SCREEN_OVERHEAD)
 }
 
 export interface ChatScreenOptions {
-  scrollOffset?: number
   statusText?: string
   inputBuf?: string
 }
 
-// Returns the scroll offset actually applied (clamped to the available range), so an
-// interactive caller can keep its own state in sync with what's on screen.
-export function renderChatScreen(sessionName: string, messages: ChatMessage[], opts: ChatScreenOptions = {}): number {
+export function renderChatScreen(sessionName: string, messages: ChatMessage[], opts: ChatScreenOptions = {}): void {
   const cols = process.stdout.columns ?? 80
   const windowSize = chatWindowSize()
   clearScreen()
   process.stdout.write(chalk.bold(`AI 對話 — ${sessionName}\n\n`))
 
   const lines = buildDisplayLines(messages, cols - 2)
-  const maxOffset = Math.max(0, lines.length - windowSize)
-  const offset = Math.min(Math.max(0, opts.scrollOffset ?? 0), maxOffset)
-  const endIdx = lines.length - offset
-  const startIdx = Math.max(0, endIdx - windowSize)
-  const visible = lines.slice(startIdx, endIdx)
+  const visible = lines.slice(Math.max(0, lines.length - windowSize))
 
   if (visible.length === 0) {
     process.stdout.write(chalk.dim('（尚無對話紀錄，直接輸入訊息開始）\n'))
@@ -144,26 +137,23 @@ export function renderChatScreen(sessionName: string, messages: ChatMessage[], o
   }
   for (let i = visible.length; i < windowSize; i++) process.stdout.write('\n')
 
-  process.stdout.write(startIdx > 0 || endIdx < lines.length
-    ? chalk.dim(`↑↓ 捲動（上方還有 ${startIdx} 行／下方還有 ${lines.length - endIdx} 行）\n`)
-    : '\n')
   process.stdout.write(opts.statusText ? chalk.dim(`${opts.statusText}\n`) : '\n')
-  process.stdout.write(chalk.dim('↑↓ 捲動紀錄  /history 完整紀錄  /clear 清除對話  Esc 清空輸入  Ctrl+C 返回\n'))
+  process.stdout.write(chalk.dim('↑ 查看歷史紀錄  /clear 清除對話  Esc 清空輸入  Ctrl+C 返回\n'))
   process.stdout.write(`> ${opts.inputBuf ?? ''}`)
-
-  return offset
 }
 
 export type ChatPromptResult =
   | { type: 'submit'; text: string }
   | { type: 'cancel' }
 
+// ↑ hands off to showFullHistory — a dedicated, input-free scroll screen (same
+// offset-stepping pattern as the Bible chapter view) — rather than scrolling the
+// compose screen itself, so history browsing doesn't repaint the input box on every step.
 export async function promptChatMessage(sessionName: string, messages: ChatMessage[]): Promise<ChatPromptResult> {
   let buf = ''
-  let scrollOffset = 0
 
   const draw = (): void => {
-    scrollOffset = renderChatScreen(sessionName, messages, { scrollOffset, inputBuf: buf })
+    renderChatScreen(sessionName, messages, { inputBuf: buf })
   }
   registerRender(draw)
   draw()
@@ -179,11 +169,12 @@ export async function promptChatMessage(sessionName: string, messages: ChatMessa
       } else if (data === '\x7f' || data === '\x08') {
         if (buf.length > 0) { buf = buf.slice(0, -1); draw() }
       } else if (data === '\x1b[A') {
-        scrollOffset += 1
-        draw()
-      } else if (data === '\x1b[B') {
-        scrollOffset = Math.max(0, scrollOffset - 1)
-        draw()
+        process.stdin.off('data', onData)
+        showFullHistory(sessionName, messages).then(() => {
+          registerRender(draw)
+          draw()
+          process.stdin.on('data', onData)
+        })
       } else if (data === '\x1b') {
         if (buf.length > 0) { buf = ''; draw() }
       } else if (data >= ' ') {
