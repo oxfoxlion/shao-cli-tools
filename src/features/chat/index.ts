@@ -6,7 +6,7 @@ import {
   fetchSessions, createSession, sendMessage, fetchMessages, deleteSession,
   type ChatSession, type ChatMessage,
 } from './client.js'
-import { readLine, showSessionList, renderChatScreen, showFullHistory } from './views.js'
+import { readLine, showSessionList, renderChatScreen, showFullHistory, promptChatMessage } from './views.js'
 
 async function showError(err: unknown): Promise<void> {
   const msg = err instanceof NetworkError ? err.message : '發生未知錯誤'
@@ -25,14 +25,12 @@ async function runChatSession(name: string): Promise<void> {
   }
 
   showCursor()
-  registerRender(() => renderChatScreen(name, messages))
 
   while (true) {
-    renderChatScreen(name, messages)
-    const input = await readLine('> ')
-    if (input === null) return
+    const result = await promptChatMessage(name, messages)
+    if (result.type === 'cancel') return
 
-    const trimmed = input.trim()
+    const trimmed = result.text
     if (trimmed === '') continue
 
     if (trimmed === '/history') {
@@ -72,7 +70,8 @@ async function runChatSession(name: string): Promise<void> {
     }
 
     messages.push({ role: 'user', content: trimmed, created_at: new Date().toISOString() })
-    renderChatScreen(name, messages, 'AI 思考中...')
+    registerRender(() => renderChatScreen(name, messages, { statusText: 'AI 思考中...' }))
+    renderChatScreen(name, messages, { statusText: 'AI 思考中...' })
     try {
       const res = await sendMessage(name, trimmed)
       messages.push({ role: 'assistant', content: res.reply, created_at: new Date().toISOString() })
