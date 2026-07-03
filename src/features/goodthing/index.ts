@@ -1,155 +1,18 @@
 import chalk from 'chalk'
 import { clearScreen, hideCursor, showCursor, registerRender } from '../../lib/screen.js'
 import { waitForKey } from '../../lib/input.js'
-import { AuthError, NetworkError } from '../../lib/api.js'
-import {
-  fetchMe, login, register, logout,
-  fetchProfile, fetchEntries, createEntry,
-  type User,
-} from './client.js'
+import { NetworkError } from '../../lib/api.js'
+import { ensureAuth, logout, type AuthUser } from '../../lib/auth.js'
+import { fetchProfile, fetchEntries, createEntry } from './client.js'
 import { showProfile, showPublicEntries, showAddEntry } from './views.js'
-
-function readLineRaw(prompt: string): Promise<string | null> {
-  return new Promise((resolve) => {
-    process.stdout.write(prompt)
-    let buf = ''
-    const onData = (data: string) => {
-      if (data === '\r' || data === '\n') {
-        process.stdin.off('data', onData)
-        process.stdout.write('\n')
-        resolve(buf.trim())
-      } else if (data === '\x03') {
-        process.stdin.off('data', onData)
-        resolve(null)
-      } else if (data === '\x7f' || data === '\x08') {
-        if (buf.length > 0) { buf = buf.slice(0, -1); process.stdout.write('\b \b') }
-      } else if (data >= ' ') {
-        buf += data
-        process.stdout.write(data)
-      }
-    }
-    process.stdin.on('data', onData)
-  })
-}
-
-function readPinRaw(prompt: string): Promise<string | null> {
-  return new Promise((resolve) => {
-    process.stdout.write(prompt)
-    let buf = ''
-    const onData = (data: string) => {
-      if (data === '\r' || data === '\n') {
-        process.stdin.off('data', onData)
-        process.stdout.write('\n')
-        resolve(buf)
-      } else if (data === '\x03') {
-        process.stdin.off('data', onData)
-        resolve(null)
-      } else if (data === '\x7f' || data === '\x08') {
-        if (buf.length > 0) { buf = buf.slice(0, -1); process.stdout.write('\b \b') }
-      } else if (/^\d$/.test(data) && buf.length < 6) {
-        buf += data
-        process.stdout.write('*')
-      }
-    }
-    process.stdin.on('data', onData)
-  })
-}
-
-async function readCredentials(): Promise<{ nickname: string; pin: string } | null> {
-  process.stdout.write(chalk.dim('每個步驟按 Ctrl+C 取消\n\n'))
-
-  const nickname = await readLineRaw('暱稱：')
-  if (nickname === null) return null
-
-  const pin = await readPinRaw('6 位 PIN：')
-  if (pin === null) return null
-
-  return { nickname, pin }
-}
-
-async function runAuthFlow(): Promise<User | null> {
-  clearScreen()
-  hideCursor()
-  process.stdout.write(chalk.bold('小小好事 — 登入\n\n'))
-  process.stdout.write(`  ▶ 登入\n`)
-  process.stdout.write(`    註冊\n`)
-  process.stdout.write(`    ──────────\n`)
-  process.stdout.write(`    取消\n`)
-  process.stdout.write(chalk.dim('\n↑↓ 移動  Enter 選擇\n'))
-
-  const items = ['登入', '註冊', '取消']
-  let selected = 0
-
-  const render = () => {
-    clearScreen()
-    process.stdout.write(chalk.bold('小小好事 — 登入\n\n'))
-    items.forEach((label, i) => {
-      if (i === 2) process.stdout.write(`    ──────────\n`)
-      process.stdout.write(i === selected ? chalk.cyan(`  ▶ ${label}\n`) : `    ${label}\n`)
-    })
-    process.stdout.write(chalk.dim('\n↑↓ 移動  Enter 選擇\n'))
-  }
-  registerRender(render)
-
-  render()
-
-  while (true) {
-    const key = await waitForKey()
-    if (key === 'up') { selected = (selected - 1 + 3) % 3; render() }
-    else if (key === 'down') { selected = (selected + 1) % 3; render() }
-    else if (key === 'q' || key === 'ctrl+c') return null
-    else if (key === 'enter') {
-      if (selected === 2) return null
-
-      clearScreen()
-      process.stdout.write(chalk.bold(`小小好事 — ${items[selected]}\n\n`))
-      const creds = await readCredentials()
-      if (!creds) return null
-
-      try {
-        clearScreen()
-        process.stdout.write(chalk.dim('處理中...\n'))
-        const user = selected === 0
-          ? await login(creds.nickname, creds.pin)
-          : await register(creds.nickname, creds.pin)
-        return user
-      } catch (err) {
-        const msg = err instanceof NetworkError
-          ? err.message
-          : err instanceof AuthError
-            ? '暱稱或 PIN 錯誤'
-            : '發生錯誤，請稍後再試'
-        process.stdout.write(chalk.red(`\n${msg}\n`))
-        process.stdout.write(chalk.dim('按任意鍵重試...\n'))
-        await waitForKey()
-        render()
-      }
-    }
-  }
-}
 
 export async function runGoodthing(): Promise<void> {
   clearScreen()
   hideCursor()
   process.stdout.write(chalk.dim('確認登入狀態...\n'))
 
-  let user: User | null = null
-  try {
-    const res = await fetchMe()
-    user = res.user
-  } catch (err) {
-    if (!(err instanceof AuthError)) {
-      showCursor()
-      if (err instanceof NetworkError) {
-        process.stdout.write(chalk.red(`\n錯誤：${err.message}\n`))
-      }
-      process.stdout.write(chalk.dim('按任意鍵返回...\n'))
-      await waitForKey()
-      return
-    }
-    user = await runAuthFlow()
-    if (!user) return
-  }
+  const user: AuthUser | null = await ensureAuth('小小好事使用共用帳號登入')
+  if (!user) return
 
   const menuItems = ['瀏覽今日好事', '新增好事', '我的紀錄', '登出', '回上層']
   const TOTAL = menuItems.length
@@ -157,7 +20,7 @@ export async function runGoodthing(): Promise<void> {
 
   const render = () => {
     clearScreen()
-    process.stdout.write(chalk.bold(`小小好事  ${chalk.dim(`@${user!.nickname}`)}\n\n`))
+    process.stdout.write(chalk.bold(`小小好事  ${chalk.dim(`@${user.nickname}`)}\n\n`))
     menuItems.forEach((label, i) => {
       if (i === 3) process.stdout.write(`    ──────────\n`)
       process.stdout.write(i === selected ? chalk.cyan(`  ▶ ${label}\n`) : `    ${label}\n`)

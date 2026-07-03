@@ -1,19 +1,4 @@
-import { BASE_URL, AuthError, NetworkError, apiGet, apiPost, apiPatch, apiDelete } from '../../lib/api.js'
-import { setAppSession, clearAppSession } from '../../lib/session.js'
-
-export interface AuthUser {
-  id: string
-  email: string | null
-  displayName: string | null
-  nickname: string | null
-  twoFactorEnabled: boolean
-  hasPassword: boolean
-  hasPin: boolean
-  googleLinked: boolean
-  discordLinked: boolean
-  createdAt: string
-  lastLoginAt: string | null
-}
+import { apiGet, apiPost, apiPatch, apiDelete } from '../../lib/api.js'
 
 export interface Entry {
   id: string
@@ -52,50 +37,6 @@ export interface CreateEntryBody {
   nickname?: string
   mood_temperature?: number
   hide_from_global_feed?: boolean
-}
-
-// Re-export for compatibility with index.ts
-export type User = AuthUser
-
-async function authRequest(path: string, body: Record<string, string>): Promise<AuthUser> {
-  let response: Response
-  try {
-    response = await fetch(`${BASE_URL}${path}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    })
-  } catch (err) {
-    throw new NetworkError(`無法連線到伺服器：${(err as Error).message}`)
-  }
-
-  if (response.status === 401) throw new AuthError()
-  if (!response.ok) throw new NetworkError(`伺服器錯誤：${response.status}`)
-
-  const setCookie = response.headers.get('set-cookie')
-  if (setCookie) {
-    const match = setCookie.match(/app_session=([^;]+)/)
-    if (match) setAppSession(match[1])
-  }
-
-  const data = await response.json() as { user?: AuthUser; require2FA?: boolean }
-  if (data.require2FA) throw new NetworkError('此帳號已啟用兩步驟驗證，請改用網頁版登入')
-  if (!data.user) throw new NetworkError('登入回應格式錯誤')
-  return data.user
-}
-
-export const fetchMe = (): Promise<{ user: AuthUser }> =>
-  apiGet<{ user: AuthUser }>('/auth/me')
-
-export const login = (nickname: string, pin: string): Promise<AuthUser> =>
-  authRequest('/auth/login', { nickname, pin })
-
-export const register = (nickname: string, pin: string): Promise<AuthUser> =>
-  authRequest('/auth/register', { nickname, pin })
-
-export async function logout(): Promise<void> {
-  await apiPost('/auth/logout')
-  clearAppSession()
 }
 
 export const fetchProfile = (month?: string): Promise<ProfileResponse> =>

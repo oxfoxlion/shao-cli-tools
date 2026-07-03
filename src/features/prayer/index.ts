@@ -1,8 +1,8 @@
 import chalk from 'chalk'
 import { clearScreen, hideCursor, showCursor, registerRender } from '../../lib/screen.js'
 import { waitForKey } from '../../lib/input.js'
-import { AuthError, NetworkError } from '../../lib/api.js'
-import { fetchMe, login, register } from '../goodthing/client.js'
+import { NetworkError } from '../../lib/api.js'
+import { ensureAuth } from '../../lib/auth.js'
 import {
   fetchBooks, createBook, updateBook, deleteBook,
   fetchItems, createItem, updateItem, deleteItem, toggleAnswer, toggleArchive,
@@ -15,131 +15,6 @@ import {
   showEntriesList, showAddEntryForm, showEntryDetail,
   showItemList, showItemMenu, showItemForm,
 } from './views.js'
-
-function readLineRaw(prompt: string): Promise<string | null> {
-  return new Promise((resolve) => {
-    process.stdout.write(prompt)
-    let buf = ''
-    const onData = (data: string) => {
-      if (data === '\r' || data === '\n') {
-        process.stdin.off('data', onData)
-        process.stdout.write('\n')
-        resolve(buf.trim())
-      } else if (data === '\x03') {
-        process.stdin.off('data', onData)
-        resolve(null)
-      } else if (data === '\x7f' || data === '\x08') {
-        if (buf.length > 0) { buf = buf.slice(0, -1); process.stdout.write('\b \b') }
-      } else if (data >= ' ') {
-        buf += data
-        process.stdout.write(data)
-      }
-    }
-    process.stdin.on('data', onData)
-  })
-}
-
-function readPinRaw(prompt: string): Promise<string | null> {
-  return new Promise((resolve) => {
-    process.stdout.write(prompt)
-    let buf = ''
-    const onData = (data: string) => {
-      if (data === '\r' || data === '\n') {
-        process.stdin.off('data', onData)
-        process.stdout.write('\n')
-        resolve(buf)
-      } else if (data === '\x03') {
-        process.stdin.off('data', onData)
-        resolve(null)
-      } else if (data === '\x7f' || data === '\x08') {
-        if (buf.length > 0) { buf = buf.slice(0, -1); process.stdout.write('\b \b') }
-      } else if (/^\d$/.test(data) && buf.length < 6) {
-        buf += data
-        process.stdout.write('*')
-      }
-    }
-    process.stdin.on('data', onData)
-  })
-}
-
-async function ensureAuth(): Promise<boolean> {
-  try {
-    await fetchMe()
-    return true
-  } catch (err) {
-    if (!(err instanceof AuthError)) {
-      if (err instanceof NetworkError) {
-        process.stdout.write(chalk.red(`\n錯誤：${err.message}\n`))
-        process.stdout.write(chalk.dim('按任意鍵返回...\n'))
-        await waitForKey()
-      }
-      return false
-    }
-  }
-
-  const items = ['登入', '註冊', '取消']
-  let selected = 0
-
-  const render = (): void => {
-    clearScreen()
-    hideCursor()
-    process.stdout.write(chalk.bold('需要登入\n\n'))
-    process.stdout.write('禱告日記使用小小好事帳號登入\n\n')
-    items.forEach((label, i) => {
-      if (i === 2) process.stdout.write(`    ──────────\n`)
-      process.stdout.write(i === selected ? chalk.cyan(`  ▶ ${label}\n`) : `    ${label}\n`)
-    })
-    process.stdout.write(chalk.dim('\n↑↓ 移動  Enter 選擇\n'))
-  }
-  registerRender(render)
-  render()
-
-  let choice = -1
-  while (true) {
-    const key = await waitForKey()
-    if (key === 'q' || key === 'ctrl+c') return false
-    if (key === 'up') { selected = (selected - 1 + 3) % 3; render() }
-    else if (key === 'down') { selected = (selected + 1) % 3; render() }
-    else if (key === 'enter') { choice = selected; break }
-  }
-
-  if (choice === 2) return false
-
-  clearScreen()
-  showCursor()
-  process.stdout.write(chalk.bold(`${items[choice]}\n\n`))
-  process.stdout.write(chalk.dim('每個步驟按 Ctrl+C 取消\n\n'))
-
-  const nickname = await readLineRaw('暱稱：')
-  if (!nickname) return false
-
-  const pin = await readPinRaw('6 位 PIN：')
-  if (pin === null) return false
-  if (pin.length !== 6) {
-    process.stdout.write(chalk.red('\nPIN 必須為 6 位數字\n'))
-    process.stdout.write(chalk.dim('按任意鍵返回...\n'))
-    await waitForKey()
-    return false
-  }
-
-  try {
-    clearScreen()
-    process.stdout.write(chalk.dim('處理中...\n'))
-    choice === 0 ? await login(nickname, pin) : await register(nickname, pin)
-    process.stdout.write(chalk.green('✓ 登入成功\n'))
-    process.stdout.write(chalk.dim('按任意鍵繼續...\n'))
-    await waitForKey()
-    return true
-  } catch (err) {
-    const msg = err instanceof NetworkError ? err.message
-      : err instanceof AuthError ? '暱稱或 PIN 錯誤'
-        : '發生錯誤，請稍後再試'
-    process.stdout.write(chalk.red(`\n${msg}\n`))
-    process.stdout.write(chalk.dim('按任意鍵返回...\n'))
-    await waitForKey()
-    return false
-  }
-}
 
 async function showError(err: unknown): Promise<void> {
   const msg = err instanceof NetworkError ? err.message : '發生未知錯誤'
@@ -480,7 +355,7 @@ export async function runPrayer(): Promise<void> {
   hideCursor()
   process.stdout.write(chalk.dim('確認登入狀態...\n'))
 
-  if (!await ensureAuth()) return
+  if (!await ensureAuth('禱告日記使用共用帳號登入')) return
 
   let selected = 0
 
