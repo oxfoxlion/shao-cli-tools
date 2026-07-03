@@ -56,7 +56,18 @@ API 回應中的 `version=esv` 章節資料已附帶 `copyright` 欄位，前端
 
 ## 認證機制
 
-共用 `good_calendar_session` Cookie（同一組帳號）。需要登入的端點在說明中標示 **🔒 需登入**。
+支援兩種 session cookie（同一組帳號，擇一即可）：
+
+- `app_session` — 專案共用 Auth（`POST /auth/login`，見 [auth API](./auth.md)），**CLI / 新前端請用這個**
+- `good_calendar_session` — 好事日曆網頁登入（向下相容）
+
+需要登入的端點在說明中標示 **🔒 需登入**。
+
+跨域前端需設定：
+
+```js
+fetch(url, { credentials: "include" })
+```
 
 跨域前端需設定：
 

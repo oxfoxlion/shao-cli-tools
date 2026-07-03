@@ -4,7 +4,11 @@ Base URL：`/prayer`
 
 ## 認證
 
-所有 endpoint 需要 `good_calendar_session` cookie（與好事日曆相同登入系統）。
+所有 endpoint 需要登入，支援兩種 session cookie（同一組帳號，擇一即可）：
+
+- `app_session` — 專案共用 Auth（`POST /auth/login`，見 [auth API](./auth.md)），**CLI / 新前端請用這個**
+- `good_calendar_session` — 好事日曆網頁登入（向下相容）
+
 未登入回傳 `401 { "message": "請先登入" }`。
 
 ---

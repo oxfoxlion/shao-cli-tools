@@ -2,6 +2,7 @@ import chalk from 'chalk'
 import { clearScreen, hideCursor, showCursor, registerRender } from '../../lib/screen.js'
 import { waitForKey } from '../../lib/input.js'
 import { NetworkError } from '../../lib/api.js'
+import { ensureAuth } from '../../lib/auth.js'
 import {
   fetchSessions, createSession, sendMessage, fetchMessages, deleteSession,
   type ChatSession, type ChatMessage,
@@ -83,6 +84,12 @@ async function runChatSession(name: string): Promise<void> {
 }
 
 export async function runChat(): Promise<void> {
+  clearScreen()
+  hideCursor()
+  process.stdout.write(chalk.dim('確認登入狀態...\n'))
+
+  if (!await ensureAuth('AI 對話需要登入（共用帳號登入）')) return
+
   while (true) {
     clearScreen()
     hideCursor()
