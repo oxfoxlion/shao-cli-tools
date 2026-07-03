@@ -10,9 +10,12 @@ export class AuthError extends Error {
 }
 
 export class NetworkError extends Error {
-  constructor(message: string) {
+  readonly status?: number
+
+  constructor(message: string, status?: number) {
     super(message)
     this.name = 'NetworkError'
+    this.status = status
   }
 }
 
@@ -41,7 +44,7 @@ async function apiFetch<T>(method: string, path: string, body?: unknown): Promis
   if (!response.ok) {
     let body = ''
     try { body = await response.text() } catch { /* ignore */ }
-    throw new NetworkError(`伺服器錯誤：${response.status}${body ? `\n${body}` : ''}`)
+    throw new NetworkError(`伺服器錯誤：${response.status}${body ? `\n${body}` : ''}`, response.status)
   }
 
   return response.json() as Promise<T>

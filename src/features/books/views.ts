@@ -1,8 +1,7 @@
 import chalk from 'chalk'
-import { clearScreen, hideCursor, showCursor, registerRender } from '../../lib/screen.js'
+import { clearScreen, hideCursor, registerRender } from '../../lib/screen.js'
 import { waitForKey } from '../../lib/input.js'
-import type { GutendexBook } from './client.js'
-import { getTextUrl } from './client.js'
+import type { BookSummary, BookDetail, BookPick } from './client.js'
 
 export function readLine(prompt: string, defaultValue?: string): Promise<string | null> {
   process.stdout.write(prompt)
@@ -29,17 +28,13 @@ export function readLine(prompt: string, defaultValue?: string): Promise<string 
   })
 }
 
-function formatAuthor(authors: GutendexBook['authors']): string {
-  return authors.map(a => a.name.replace(/,\s*/, ' ')).join(', ')
-}
-
 export type SearchAction =
-  | { type: 'select'; book: GutendexBook }
+  | { type: 'select'; book: BookSummary }
   | { type: 'page'; direction: 1 | -1 }
   | null
 
 export async function showSearchResults(
-  results: GutendexBook[],
+  results: BookSummary[],
   count: number,
   page: number,
   hasNext: boolean,
@@ -72,15 +67,13 @@ export async function showSearchResults(
 
     for (let i = viewStart; i < viewEnd; i++) {
       const b = results[i]
-      const author = formatAuthor(b.authors)
-      const lang = chalk.dim(`[${b.languages.join(',')}]`)
-      const noText = getTextUrl(b.formats) === null ? chalk.dim(' (無文字版)') : ''
+      const lang = chalk.dim(`[${b.language}]`)
       if (i === selected) {
-        process.stdout.write(chalk.cyan(`  ▶ ${b.title}`) + noText + '\n')
-        process.stdout.write(chalk.dim(`    ${author} ${lang}\n\n`))
+        process.stdout.write(chalk.cyan(`  ▶ ${b.title}\n`))
+        process.stdout.write(chalk.dim(`    ${b.authors} ${lang}\n\n`))
       } else {
-        process.stdout.write(`    ${b.title}` + noText + '\n')
-        process.stdout.write(chalk.dim(`    ${author} ${lang}\n\n`))
+        process.stdout.write(`    ${b.title}\n`)
+        process.stdout.write(chalk.dim(`    ${b.authors} ${lang}\n\n`))
       }
     }
 
@@ -104,31 +97,25 @@ export async function showSearchResults(
   }
 }
 
-export async function showBookDetail(book: GutendexBook): Promise<'read' | null> {
-  const textUrl = getTextUrl(book.formats)
-  const canRead = textUrl !== null
+export type DetailAction = 'read' | 'pick' | 'unpick' | null
 
+export async function showBookDetail(book: BookDetail): Promise<DetailAction> {
   const render = () => {
     clearScreen()
     hideCursor()
     const cols = process.stdout.columns ?? 80
-    process.stdout.write(chalk.bold(book.title) + '\n\n')
-    process.stdout.write(`作者：${formatAuthor(book.authors)}\n`)
-    process.stdout.write(`語言：${book.languages.join(', ')}\n`)
-    if (book.subjects.length > 0) {
-      const sub = book.subjects.slice(0, 3).join(' · ')
-      const more = book.subjects.length > 3 ? ` …等 ${book.subjects.length} 個` : ''
-      const preview = (sub + more).length > cols - 5 ? (sub + more).slice(0, cols - 8) + '…' : sub + more
+    process.stdout.write(chalk.bold(book.title) + (book.is_pick ? chalk.yellow(' ★') : '') + '\n\n')
+    process.stdout.write(`作者：${book.authors}\n`)
+    process.stdout.write(`語言：${book.language}\n`)
+    if (book.subjects) {
+      const preview = book.subjects.length > cols - 8 ? book.subjects.slice(0, cols - 9) + '…' : book.subjects
       process.stdout.write(`主題：${preview}\n`)
     }
+    if (book.issued) process.stdout.write(`收錄：${book.issued}\n`)
     process.stdout.write('\n')
 
-    if (canRead) {
-      process.stdout.write(chalk.dim('Enter 開始閱讀  q 返回\n'))
-    } else {
-      process.stdout.write(chalk.yellow('此書無純文字版本\n\n'))
-      process.stdout.write(chalk.dim('q 返回\n'))
-    }
+    const pickHint = book.is_pick ? 'x 移出書單' : 'a 加入書單'
+    process.stdout.write(chalk.dim(`Enter 開始閱讀  ${pickHint}  q 返回\n`))
   }
   registerRender(render)
   render()
@@ -136,6 +123,67 @@ export async function showBookDetail(book: GutendexBook): Promise<'read' | null>
   while (true) {
     const key = await waitForKey()
     if (key === 'q' || key === 'ctrl+c' || key === 'escape') return null
-    if (key === 'enter' && canRead) return 'read'
+    if (key === 'enter') return 'read'
+    if (key === 'a' && !book.is_pick) return 'pick'
+    if (key === 'x' && book.is_pick) return 'unpick'
+  }
+}
+
+export type PickAction =
+  | { type: 'select'; pick: BookPick }
+  | { type: 'remove'; pick: BookPick }
+  | null
+
+export async function showPicksList(picks: BookPick[]): Promise<PickAction> {
+  if (picks.length === 0) {
+    clearScreen()
+    hideCursor()
+    process.stdout.write(chalk.bold('我的書單\n\n'))
+    process.stdout.write(chalk.dim('書單是空的，從搜尋結果的書籍詳情按 a 加入\n\n'))
+    process.stdout.write(chalk.dim('q 返回\n'))
+    registerRender(() => {})
+    while (true) {
+      const key = await waitForKey()
+      if (key === 'q' || key === 'ctrl+c' || key === 'escape' || key === 'enter') return null
+    }
+  }
+
+  const total = picks.length
+  let selected = 0
+  const ps = Math.max(3, Math.floor(((process.stdout.rows ?? 24) - 5) / 2))
+
+  const render = () => {
+    clearScreen()
+    hideCursor()
+    process.stdout.write(chalk.bold('我的書單') + chalk.dim(`（共 ${total} 本）\n\n`))
+
+    const viewStart = Math.max(0, Math.min(selected - Math.floor(ps / 2), total - ps))
+    const viewEnd = Math.min(total, viewStart + ps)
+
+    for (let i = viewStart; i < viewEnd; i++) {
+      const p = picks[i]
+      const note = p.note ? chalk.dim(` — ${p.note}`) : ''
+      const lang = chalk.dim(`[${p.language}]`)
+      if (i === selected) {
+        process.stdout.write(chalk.cyan(`  ▶ ${p.title}`) + note + '\n')
+        process.stdout.write(chalk.dim(`    ${p.authors} ${lang}\n\n`))
+      } else {
+        process.stdout.write(`    ${p.title}` + note + '\n')
+        process.stdout.write(chalk.dim(`    ${p.authors} ${lang}\n\n`))
+      }
+    }
+
+    process.stdout.write(chalk.dim('j/k 移動  Enter 開啟  x 移出書單  q 返回\n'))
+  }
+  registerRender(render)
+  render()
+
+  while (true) {
+    const key = await waitForKey()
+    if (key === 'q' || key === 'ctrl+c' || key === 'escape') return null
+    if ((key === 'up' || key === 'k') && selected > 0) { selected--; render() }
+    if ((key === 'down' || key === 'j') && selected < total - 1) { selected++; render() }
+    if (key === 'enter') return { type: 'select', pick: picks[selected] }
+    if (key === 'x') return { type: 'remove', pick: picks[selected] }
   }
 }

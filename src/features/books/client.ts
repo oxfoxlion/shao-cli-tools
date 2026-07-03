@@ -1,93 +1,64 @@
-const GUTENDEX = 'https://gutendex.com'
+import { apiGet, apiPost, apiDelete } from '../../lib/api.js'
 
-export interface GutendexAuthor {
-  name: string
-  birth_year: number | null
-  death_year: number | null
+export interface BookSummary {
+  gutenberg_id: number
+  title: string
+  language: string
+  authors: string
+  subjects: string
+  bookshelves: string
+  issued: string
 }
 
-export interface GutendexBook {
-  id: number
-  title: string
-  authors: GutendexAuthor[]
-  languages: string[]
-  subjects: string[]
-  formats: Record<string, string>
-  download_count: number
+export interface BookDetail extends BookSummary {
+  text_cached: boolean
+  is_pick: boolean
 }
 
 export interface SearchResponse {
   count: number
-  next: string | null
-  results: GutendexBook[]
+  page: number
+  page_size: number
+  results: BookSummary[]
 }
 
-export function getTextUrl(formats: Record<string, string>): string | null {
-  for (const key of ['text/plain; charset=utf-8', 'text/plain; charset=us-ascii', 'text/plain']) {
-    if (formats[key]) return formats[key]
-  }
-  return null
+export interface TextChunk {
+  gutenberg_id: number
+  title: string
+  total_length: number
+  offset: number
+  limit: number
+  content: string
 }
 
-async function gutendexFetch<T>(url: string): Promise<T> {
-  let res: Response
-  try {
-    res = await fetch(url)
-  } catch (err) {
-    throw new Error(`無法連線，請確認網路：${(err as Error).message}`)
-  }
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  return res.json() as Promise<T>
+export interface BookPick {
+  gutenberg_id: number
+  title: string
+  language: string
+  authors: string
+  note: string | null
+  added_at: string
 }
+
+export const TEXT_CHUNK_SIZE = 20000
 
 export const searchBooks = (q: string, lang?: string, page = 1): Promise<SearchResponse> => {
-  const params = new URLSearchParams({ search: q, page: String(page) })
-  if (lang) params.set('languages', lang)
-  return gutendexFetch<SearchResponse>(`${GUTENDEX}/books?${params}`)
+  const params = new URLSearchParams({ q, page: String(page) })
+  if (lang) params.set('lang', lang)
+  return apiGet<SearchResponse>(`/books/search?${params}`)
 }
 
-export const getBook = (id: number): Promise<GutendexBook> =>
-  gutendexFetch<GutendexBook>(`${GUTENDEX}/books/${id}`)
+export const getBook = (gid: number): Promise<{ book: BookDetail }> =>
+  apiGet<{ book: BookDetail }>(`/books/${gid}`)
 
-const FETCH_HEADERS = {
-  'User-Agent': 'Mozilla/5.0 (compatible; shao-cli-tools/1.0)',
-  'Accept': 'text/plain,text/html,*/*',
-}
+export const getText = (gid: number, offset = 0, limit = TEXT_CHUNK_SIZE): Promise<TextChunk> =>
+  apiGet<TextChunk>(`/books/${gid}/text?offset=${offset}&limit=${limit}`)
 
-function buildFetchCandidates(textUrl: string): string[] {
-  const match = textUrl.match(/\/files\/(\d+)\//)
-  const candidates: string[] = [textUrl]
+export const getPicks = (): Promise<{ picks: BookPick[] }> =>
+  apiGet<{ picks: BookPick[] }>('/books/picks')
 
-  if (match) {
-    const id = match[1]
-    // Internet Archive mirrors Gutenberg with a completely different IP/CDN
-    candidates.push(`https://archive.org/download/pg${id}/pg${id}.txt`)
-  }
+export const addPick = (gid: number, note?: string): Promise<{ pick: BookPick }> =>
+  apiPost<{ pick: BookPick }>('/books/picks', note ? { gutenberg_id: gid, note } : { gutenberg_id: gid })
 
-  return candidates
-}
-
-export async function fetchLines(textUrl: string): Promise<string[]> {
-  const candidates = buildFetchCandidates(textUrl)
-  let lastErr: Error = new Error('unknown error')
-
-  for (const url of candidates) {
-    try {
-      const res = await fetch(url, {
-        headers: FETCH_HEADERS,
-        signal: AbortSignal.timeout(10000),
-      })
-      if (!res.ok) {
-        lastErr = new Error(`下載失敗：HTTP ${res.status}`)
-        continue
-      }
-      const text = await res.text()
-      return text.split('\n')
-    } catch (err) {
-      const cause = (err as NodeJS.ErrnoException).cause ?? err
-      lastErr = new Error((cause as Error).message ?? (err as Error).message)
-    }
-  }
-
-  throw new Error(`無法取得書本內容：${lastErr.message}`)
-}
+export const removePick = (gid: number): Promise<{ ok: boolean }> =>
+  apiDelete<{ ok: boolean }>(`/books/picks/${gid}`)

@@ -1,129 +1,181 @@
-# Books 功能 — CLI 前端串接指南
+# Books API
 
-CLI 直接呼叫外部 API，不經過後端。
+Base URL：`/books`
 
-| 用途 | 來源 | 需要 API key |
-|------|------|:----------:|
-| 搜尋 + 書籍詳情 | Gutendex (`gutendex.com`) | 否 |
-| 書本全文（.txt） | Project Gutenberg (`gutenberg.org`) | 否 |
+Project Gutenberg 書籍代理：搜尋走後端本地目錄（官方 CSV 匯入，不依賴外部 API），全文由後端向 gutenberg.org 抓取並快取。精選書單（picks）作為 language-tutor 對話與課程的素材池。
+
+> 2026-07-03 改版：舊版 CLI 直連 Gutendex 的做法已失效（Gutendex 被 Cloudflare 擋，非瀏覽器 client 一律 403），改走後端代理。
+
+## 架構
+
+```
+CLI ──(app_session cookie)──▶ 後端 /books/* ──▶ PostgreSQL books.catalog / books.texts
+                                        └──(僅首次抓全文)──▶ gutenberg.org
+```
+
+CLI 不再呼叫任何外部 API，全部走後端。
+
+## 認證
+
+所有 endpoint 需要登入，使用專案共用 Auth 的 `app_session` cookie（`POST /auth/login`，見 [auth API](./auth.md)）。
+
+未登入回傳 `401`。
 
 ---
 
-## 1. 搜尋書籍
+## 搜尋與書籍
 
-```
-GET https://gutendex.com/books?search={q}&languages={lang}&page={page}
-```
+### GET /books/search
+
+**Query Parameters**
 
 | 參數 | 說明 |
 |------|------|
-| `search` | 關鍵字（書名、作者） |
-| `languages` | 語言代碼，可省略（`en`、`zh` 等） |
-| `page` | 頁碼，每頁 32 筆，預設 1 |
+| q | 關鍵字，比對書名與作者（ILIKE 部分符合） |
+| lang | 語言代碼部分符合（`en`、`zh`、`fr`…） |
+| page | 頁碼，每頁 20 筆，預設 1 |
 
-**Response**
-
+**Response 200**
 ```json
 {
-  "count": 1234,
-  "next": "https://gutendex.com/books?page=2&search=...",
+  "count": 4,
+  "page": 1,
+  "page_size": 20,
   "results": [
     {
-      "id": 2701,
-      "title": "Moby Dick; Or, The Whale",
-      "authors": [{ "name": "Melville, Herman", "birth_year": 1819 }],
-      "languages": ["en"],
-      "formats": {
-        "text/plain; charset=utf-8": "https://www.gutenberg.org/files/2701/2701-0.txt",
-        "text/html": "...",
-        "application/epub+zip": "..."
-      }
+      "gutenberg_id": 11,
+      "title": "Alice's Adventures in Wonderland",
+      "language": "en",
+      "authors": "Carroll, Lewis, 1832-1898",
+      "subjects": "Fantasy fiction; ...",
+      "bookshelves": "Children's Literature; ...",
+      "issued": "2008-06-27"
     }
   ]
 }
 ```
 
-`next` 非 null 代表還有下一頁。
+翻頁判斷：`page * page_size < count` 代表還有下一頁。
 
 ---
 
-## 2. 取得文字 URL
+### GET /books/:gid
 
-從 `formats` 依優先序挑選純文字 URL：
+單本書籍詳情。`gid` 為 Gutenberg 書號。
 
-```ts
-function getTextUrl(formats: Record<string, string>): string | null {
-  for (const key of [
-    'text/plain; charset=utf-8',
-    'text/plain; charset=us-ascii',
-    'text/plain',
-  ]) {
-    if (formats[key]) return formats[key]
+**Response 200**
+```json
+{
+  "book": {
+    "gutenberg_id": 11,
+    "title": "Alice's Adventures in Wonderland",
+    "language": "en",
+    "authors": "Carroll, Lewis, 1832-1898",
+    "subjects": "...",
+    "bookshelves": "...",
+    "issued": "2008-06-27",
+    "text_cached": true,
+    "is_pick": false
   }
-  return null
 }
 ```
 
-回傳 `null` 代表此書無可閱讀版本，不顯示閱讀入口。
+**錯誤**
+- `400` gid 不是正整數
+- `404` 找不到
 
 ---
 
-## 3. 取得書籍詳情
+### GET /books/:gid/text
 
-```
-GET https://gutendex.com/books/{id}
-```
+書籍全文（分段）。第一次請求時後端向 gutenberg.org 抓全文並快取進 DB（約 1–3 秒），之後直接讀快取。
 
-Response 結構同搜尋結果單筆，含完整 `formats`、`subjects`。
+**Query Parameters**
 
----
-
-## 4. 抓取全文並分頁
-
-一次下載全部行：
-
-```ts
-const res = await fetch(textUrl)
-const lines = (await res.text()).split('\n')
-```
-
-CLI 根據終端高度切 viewport，client-side 滾動：
-
-```ts
-const viewHeight = process.stdout.rows - 3
-const view = lines.slice(offset, offset + viewHeight)
-```
-
-| 按鍵 | 動作 |
+| 參數 | 說明 |
 |------|------|
-| `j` / ↓ | offset += 1 |
-| `k` / ↑ | offset -= 1 |
-| `d` | offset += viewHeight（PgDn） |
-| `u` | offset -= viewHeight（PgUp） |
-| `g` | offset = 0（首行） |
-| `G` | offset = lines.length - viewHeight（末行） |
-| `q` | 離開閱讀 |
+| offset | 起始字元位置，預設 0 |
+| limit | 回傳字元數，預設 20000，上限 100000 |
 
-offset 需 clamp：`Math.max(0, Math.min(offset, lines.length - viewHeight))`
+**Response 200**
+```json
+{
+  "gutenberg_id": 11,
+  "title": "Alice's Adventures in Wonderland",
+  "total_length": 167712,
+  "offset": 0,
+  "limit": 20000,
+  "content": "The Project Gutenberg eBook of ..."
+}
+```
+
+翻頁：下一段用 `offset = 前一次 offset + limit`，直到 `offset >= total_length`。
+
+**錯誤**
+- `404` 找不到書
+- `502` gutenberg.org 抓不到全文（極少數書沒有純文字版）
 
 ---
 
-## 5. Feature 結構
+## 精選書單 Picks
 
+挑選過的優質書，之後供 language-tutor 取材（article 對話模式、課程課文）。
+
+### GET /books/picks
+
+**Response 200**
+```json
+{
+  "picks": [
+    {
+      "gutenberg_id": 11,
+      "title": "Alice's Adventures in Wonderland",
+      "language": "en",
+      "authors": "Carroll, Lewis, 1832-1898",
+      "note": "英文課程素材候選",
+      "added_at": "2026-07-03T08:54:43.434Z"
+    }
+  ]
+}
 ```
-features/books/
-  index.ts    ← 書庫選單、搜尋流程
-  client.ts   ← searchBooks、getBook、fetchLines、getTextUrl
-  views.ts    ← 搜尋結果列表、書籍詳情
-  reader.ts   ← 全文滾動閱讀器
+
+### POST /books/picks
+
+**Request Body**
+```json
+{ "gutenberg_id": 11, "note": "英文課程素材候選" }
 ```
+
+| 欄位 | 必填 | 說明 |
+|------|:----:|------|
+| gutenberg_id | ✅ | Gutenberg 書號 |
+| note | | 備註（重複加入會更新備註） |
+
+**Response 201**
+```json
+{ "pick": { "gutenberg_id": 11, "title": "Alice's Adventures in Wonderland", "note": "英文課程素材候選" } }
+```
+
+**錯誤**
+- `400` 缺 gutenberg_id
+- `404` 目錄中無此書
+
+### DELETE /books/picks/:gid
+
+**Response 200**
+```json
+{ "ok": true }
+```
+
+**錯誤**
+- `404` 不在書單中
 
 ---
 
-## 6. 錯誤處理
+## CLI 錯誤處理對應
 
-| 情境 | 做法 |
-|------|------|
-| `fetch` 拋出 TypeError（離線 / DNS 失敗） | 顯示「無法連線，請確認網路」，不 crash |
-| `!res.ok`（4xx / 5xx） | 顯示 HTTP 狀態碼，提示「按任意鍵返回」 |
-| `getTextUrl` 回傳 null | 書籍詳情頁顯示「此書無純文字版本」，無閱讀入口 |
+| 狀態碼 | 意義 | CLI 行為 |
+|--------|------|---------|
+| 401 | 未登入 | 引導執行共用登入流程 |
+| 404 | 書號不存在 | 顯示找不到 |
+| 502 | gutenberg.org 無純文字版 | 顯示「此書無文字版」 |
