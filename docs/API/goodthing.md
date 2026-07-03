@@ -6,6 +6,8 @@ Base URL：`/good_calendar`
 
 登入後伺服器會設定 `good_calendar_session` HttpOnly Cookie（有效期 30 天），後續所有需要登入的請求只要帶上 Cookie 即可，無需另外帶 token header。
 
+資料端點（entries 等）也接受專案共用 Auth 的 `app_session` cookie（`POST /auth/login`，見 [auth API](./auth.md)）——同一組帳號（暱稱＋PIN 通用），**CLI / 新前端建議直接用共用 Auth 登入**，本文件的 `/good_calendar/auth/*` 端點為網頁版既有流程。
+
 跨域前端需設定：
 
 ```js
@@ -65,7 +67,9 @@ Streak 計算只採用「entry_date 與當天台灣時間相同」的紀錄（�
 
 ---
 
-## 認證 `/good_calendar/auth`
+## 認證 `/good_calendar/auth`（網頁版既有流程，向下相容）
+
+> CLI 與新前端請改用共用 Auth 的 `/auth/register`、`/auth/login`、`/auth/logout`、`/auth/me`（見 [auth API](./auth.md)），行為與下列端點等價，且核發的 `app_session` 對本服務所有端點通用。
 
 ### POST /good_calendar/auth/register
 
