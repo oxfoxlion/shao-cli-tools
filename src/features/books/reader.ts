@@ -6,9 +6,20 @@ import { getText, TEXT_CHUNK_SIZE, type TextChunk } from './client.js'
 
 const FULL_LOAD_CHUNK = 100000
 
-export async function runReader(gid: number, title: string, firstChunk: TextChunk): Promise<void> {
+export interface ReaderResult {
+  position: number
+  finished: boolean
+}
+
+export async function runReader(gid: number, title: string, firstChunk: TextChunk): Promise<ReaderResult> {
   const totalLength = firstChunk.total_length
+  const baseOffset = firstChunk.offset
   const lines = firstChunk.content.split('\n')
+  // Character offset in the full text for each loaded line.
+  const lineStarts: number[] = [baseOffset]
+  for (let i = 1; i < lines.length; i++) {
+    lineStarts.push(lineStarts[i - 1] + lines[i - 1].length + 1)
+  }
   let loadedChars = firstChunk.offset + firstChunk.content.length
   let loadError: string | null = null
   let offset = 0
@@ -16,10 +27,13 @@ export async function runReader(gid: number, title: string, firstChunk: TextChun
   const isFullyLoaded = () => loadedChars >= totalLength
 
   const appendChunk = (chunk: TextChunk) => {
-    // a chunk boundary can split a line in half, so merge the seam
+    // Chunk boundaries can split a line, so join the first part to the current line.
     const parts = chunk.content.split('\n')
     lines[lines.length - 1] += parts[0]
-    lines.push(...parts.slice(1))
+    for (const part of parts.slice(1)) {
+      lineStarts.push(lineStarts[lineStarts.length - 1] + lines[lines.length - 1].length + 1)
+      lines.push(part)
+    }
     loadedChars = chunk.offset + chunk.content.length
   }
 
@@ -33,8 +47,9 @@ export async function runReader(gid: number, title: string, firstChunk: TextChun
     offset = clamp(offset)
     const end = Math.min(offset + vh, lines.length)
     const shortTitle = title.length > 50 ? title.slice(0, 49) + '…' : title
+    const percent = totalLength > 0 ? Math.floor((lineStarts[offset] / totalLength) * 100) : 0
     const progress = isFullyLoaded() ? '' : chalk.dim(` · 已載入 ${Math.floor((loadedChars / totalLength) * 100)}%`)
-    process.stdout.write(chalk.bold(shortTitle) + chalk.dim(` (行 ${offset + 1}/${lines.length})`) + progress + '\n')
+    process.stdout.write(chalk.bold(shortTitle) + chalk.dim(` (行 ${offset + 1}/${lines.length} · ${percent}%)`) + progress + '\n')
 
     for (let i = offset; i < end; i++) {
       process.stdout.write(lines[i] + '\n')
@@ -95,4 +110,7 @@ export async function runReader(gid: number, title: string, firstChunk: TextChun
     if (key === 'g') { offset = 0; render() }
     if (key === 'G') { await loadAll(); offset = lines.length - vh; render() }
   }
+
+  const finished = isFullyLoaded() && offset + viewHeight() >= lines.length
+  return { position: lineStarts[clamp(offset)], finished }
 }

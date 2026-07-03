@@ -1,7 +1,7 @@
 import chalk from 'chalk'
 import { clearScreen, hideCursor, registerRender } from '../../lib/screen.js'
 import { waitForKey } from '../../lib/input.js'
-import type { BookSummary, BookDetail, BookPick } from './client.js'
+import type { BookSummary, BookDetail, BookPick, BookmarkSummary } from './client.js'
 
 export function readLine(prompt: string, defaultValue?: string): Promise<string | null> {
   process.stdout.write(prompt)
@@ -126,6 +126,66 @@ export async function showBookDetail(book: BookDetail): Promise<DetailAction> {
     if (key === 'enter') return 'read'
     if (key === 'a' && !book.is_pick) return 'pick'
     if (key === 'x' && book.is_pick) return 'unpick'
+  }
+}
+
+export type BookmarkAction =
+  | { type: 'select'; bookmark: BookmarkSummary }
+  | { type: 'remove'; bookmark: BookmarkSummary }
+  | null
+
+export async function showBookmarksList(bookmarks: BookmarkSummary[]): Promise<BookmarkAction> {
+  if (bookmarks.length === 0) {
+    clearScreen()
+    hideCursor()
+    process.stdout.write(chalk.bold('繼續閱讀\n\n'))
+    process.stdout.write(chalk.dim('還沒有閱讀紀錄，開始讀一本書後會自動記住讀到哪\n\n'))
+    process.stdout.write(chalk.dim('q 返回\n'))
+    registerRender(() => {})
+    while (true) {
+      const key = await waitForKey()
+      if (key === 'q' || key === 'ctrl+c' || key === 'escape' || key === 'enter') return null
+    }
+  }
+
+  const total = bookmarks.length
+  let selected = 0
+  const ps = Math.max(3, Math.floor(((process.stdout.rows ?? 24) - 5) / 2))
+
+  const render = () => {
+    clearScreen()
+    hideCursor()
+    process.stdout.write(chalk.bold('繼續閱讀') + chalk.dim(`（共 ${total} 本）\n\n`))
+
+    const viewStart = Math.max(0, Math.min(selected - Math.floor(ps / 2), total - ps))
+    const viewEnd = Math.min(total, viewStart + ps)
+
+    for (let i = viewStart; i < viewEnd; i++) {
+      const b = bookmarks[i]
+      const progress = b.progress_percent !== null ? chalk.yellow(` ${b.progress_percent}%`) : ''
+      const date = chalk.dim(` · ${b.updated_at.slice(0, 10)}`)
+      const lang = chalk.dim(`[${b.language}]`)
+      if (i === selected) {
+        process.stdout.write(chalk.cyan(`  ▶ ${b.title}`) + progress + date + '\n')
+        process.stdout.write(chalk.dim(`    ${b.authors} ${lang}\n\n`))
+      } else {
+        process.stdout.write(`    ${b.title}` + progress + date + '\n')
+        process.stdout.write(chalk.dim(`    ${b.authors} ${lang}\n\n`))
+      }
+    }
+
+    process.stdout.write(chalk.dim('j/k 移動  Enter 續讀  x 清除書籤  q 返回\n'))
+  }
+  registerRender(render)
+  render()
+
+  while (true) {
+    const key = await waitForKey()
+    if (key === 'q' || key === 'ctrl+c' || key === 'escape') return null
+    if ((key === 'up' || key === 'k') && selected > 0) { selected--; render() }
+    if ((key === 'down' || key === 'j') && selected < total - 1) { selected++; render() }
+    if (key === 'enter') return { type: 'select', bookmark: bookmarks[selected] }
+    if (key === 'x') return { type: 'remove', bookmark: bookmarks[selected] }
   }
 }
 

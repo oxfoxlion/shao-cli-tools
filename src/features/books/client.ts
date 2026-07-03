@@ -1,4 +1,4 @@
-import { apiGet, apiPost, apiDelete } from '../../lib/api.js'
+import { apiGet, apiPost, apiPut, apiDelete } from '../../lib/api.js'
 
 export interface BookSummary {
   gutenberg_id: number
@@ -40,6 +40,23 @@ export interface BookPick {
   added_at: string
 }
 
+export interface Bookmark {
+  gutenberg_id: number
+  position: number
+  updated_at: string
+}
+
+export interface BookmarkSummary {
+  gutenberg_id: number
+  title: string
+  language: string
+  authors: string
+  position: number
+  updated_at: string
+  total_length: number | null
+  progress_percent: string | null
+}
+
 export const TEXT_CHUNK_SIZE = 20000
 
 export const searchBooks = (q: string, lang?: string, page = 1): Promise<SearchResponse> => {
@@ -62,3 +79,15 @@ export const addPick = (gid: number, note?: string): Promise<{ pick: BookPick }>
 
 export const removePick = (gid: number): Promise<{ ok: boolean }> =>
   apiDelete<{ ok: boolean }>(`/books/picks/${gid}`)
+
+export const getBookmarks = (): Promise<{ bookmarks: BookmarkSummary[] }> =>
+  apiGet<{ bookmarks: BookmarkSummary[] }>('/books/bookmarks')
+
+export const getBookmark = (gid: number): Promise<{ bookmark: Bookmark }> =>
+  apiGet<{ bookmark: Bookmark }>(`/books/${gid}/bookmark`)
+
+export const putBookmark = (gid: number, position: number): Promise<{ bookmark: Bookmark }> =>
+  apiPut<{ bookmark: Bookmark }>(`/books/${gid}/bookmark`, { position })
+
+export const removeBookmark = (gid: number): Promise<{ ok: boolean }> =>
+  apiDelete<{ ok: boolean }>(`/books/${gid}/bookmark`)
