@@ -2,7 +2,7 @@
 
 Base URL：`/books`
 
-Project Gutenberg 書籍代理：搜尋走後端本地目錄（官方 CSV 匯入，不依賴外部 API），全文由後端向 gutenberg.org 抓取並快取。精選書單（picks）作為 language-tutor 對話與課程的素材池。
+Project Gutenberg 書籍代理：搜尋走本地目錄（官方 CSV 匯入，不依賴外部 API），全文由後端向 gutenberg.org 抓取並快取。精選書單（picks）作為 language-tutor 對話與課程的素材池；書籤（bookmarks）記錄每人每書的閱讀位置。
 
 > 2026-07-03 改版：舊版 CLI 直連 Gutendex 的做法已失效（Gutendex 被 Cloudflare 擋，非瀏覽器 client 一律 403），改走後端代理。
 
@@ -20,6 +20,16 @@ CLI 不再呼叫任何外部 API，全部走後端。
 所有 endpoint 需要登入，使用專案共用 Auth 的 `app_session` cookie（`POST /auth/login`，見 [auth API](./auth.md)）。
 
 未登入回傳 `401`。
+
+## 目錄維護
+
+書目來自官方目錄 dump，需定期手動更新（官方每兩三天更新一次，不用跟太緊）：
+
+```bash
+node scripts/import-gutenberg-catalog.js
+```
+
+只匯入 `Type = Text` 的書目（約 7.7 萬筆），重跑會 upsert 不會重複。
 
 ---
 
@@ -169,6 +179,77 @@ CLI 不再呼叫任何外部 API，全部走後端。
 
 **錯誤**
 - `404` 不在書單中
+
+---
+
+## 閱讀書籤 Bookmarks
+
+每人每書一個閱讀位置（自動記錄「讀到哪」）。`position` 是字元 offset，直接對應 `GET /books/:gid/text` 的 `offset` 參數。
+
+### GET /books/bookmarks
+
+我正在讀的書，依最後閱讀時間排序。
+
+**Response 200**
+```json
+{
+  "bookmarks": [
+    {
+      "gutenberg_id": 11,
+      "title": "Alice's Adventures in Wonderland",
+      "language": "en",
+      "authors": "Carroll, Lewis, 1832-1898",
+      "position": 83856,
+      "updated_at": "2026-07-03T09:45:07.345Z",
+      "total_length": 167712,
+      "progress_percent": "50.0"
+    }
+  ]
+}
+```
+
+`total_length` 與 `progress_percent` 僅在全文已快取時提供（讀過的書必然已快取），否則為 `null`。
+
+### GET /books/:gid/bookmark
+
+**Response 200**
+```json
+{ "bookmark": { "gutenberg_id": 11, "position": 83856, "updated_at": "..." } }
+```
+
+**錯誤**
+- `404` 尚無書籤（CLI 視為從頭開始讀）
+
+### PUT /books/:gid/bookmark
+
+更新閱讀位置（不存在則建立）。
+
+**Request Body**
+```json
+{ "position": 83856 }
+```
+
+| 欄位 | 必填 | 說明 |
+|------|:----:|------|
+| position | ✅ | 非負整數，字元 offset |
+
+**Response 200** — 同 GET 格式
+
+**錯誤**
+- `400` position 不是非負整數
+- `404` 目錄中無此書
+
+### DELETE /books/:gid/bookmark
+
+讀完（或放棄）時清除。
+
+**Response 200**
+```json
+{ "ok": true }
+```
+
+**錯誤**
+- `404` 尚無書籤
 
 ---
 
