@@ -8,10 +8,11 @@ import { runBible } from './features/bible/index.js'
 import { runPrayer } from './features/prayer/index.js'
 import { runBooks } from './features/books/index.js'
 import { runChat } from './features/chat/index.js'
+import { runCheckin } from './features/checkin/index.js'
 
 const VERSION = '1.0'
 
-const MENU_ITEMS = ['遊戲', '小小好事', '聖經閱讀', '禱告日記', '書庫', 'AI 對話'] as const
+const MENU_ITEMS = ['遊戲', '小小好事', '聖經閱讀', '禱告日記', '書庫', 'AI 對話', '12 週打卡'] as const
 const TOTAL = MENU_ITEMS.length + 1 // +1 for 離開
 
 function renderMenu(selected: number): void {
@@ -74,6 +75,10 @@ async function main(): Promise<void> {
       } else if (selected === 5) {
         showCursor()
         await runChat()
+        hideCursor()
+      } else if (selected === 6) {
+        showCursor()
+        await runCheckin()
         hideCursor()
       } else {
         break
