@@ -70,6 +70,10 @@ shao-cli-tools/
         index.ts              ← AI 對話選單（session 列表、對話畫面）
         client.ts             ← chat API client
         views.ts              ← session 列表、對話畫面、歷史紀錄
+      checkin/
+        index.ts              ← 12 週打卡選單（打卡、今日／本週進度、策略管理）
+        client.ts             ← checkin API client
+        views.ts              ← 進度畫面、策略列表與表單、打卡流程
   dist/                       ← tsc build 輸出（不納入版本控制）
   tests/
     unit/                     ← Vitest 單元測試（*.test.ts）
@@ -90,6 +94,7 @@ shao-cli-tools/
    - `docs/API/prayer.md`：禱告日記 API
    - `docs/API/books.md`：書庫 API
    - `docs/API/chat.md`：AI 對話 API
+   - `docs/API/checkin.md`：12 週打卡 API
 
 `docs/sdd/idea.md` 只保留原始構想草稿，不具現行規範效力。
 
@@ -108,6 +113,7 @@ Base URL：`https://backend.instantcheeseshao.com`
 | 聖經閱讀 | `/bible` |
 | 禱告日記 | `/prayer` |
 | AI 對話 | `/chat` |
+| 12 週打卡 | `/checkin` |
 
 `src/lib/api.ts` 統一處理：
 - 設定 `Content-Type: application/json`
@@ -119,7 +125,7 @@ Base URL：`https://backend.instantcheeseshao.com`
 
 ## 認證設計
 
-game-service 不需認證。其餘服務（good-calendar、bible、prayer、chat）共用同一組帳號，統一透過 `/auth` 的 cookie-based session（暱稱 + 6 位 PIN，或 email + 密碼）登入，登入邏輯統一放在 `src/lib/auth.ts`，各功能模組不得各自實作登入流程。
+game-service 不需認證。其餘服務（good-calendar、bible、prayer、chat、checkin）共用同一組帳號，統一透過 `/auth` 的 cookie-based session（暱稱 + 6 位 PIN，或 email + 密碼）登入，登入邏輯統一放在 `src/lib/auth.ts`，各功能模組不得各自實作登入流程。
 
 Session 儲存路徑：`~/.config/shao/session.json`
 
