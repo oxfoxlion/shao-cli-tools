@@ -74,6 +74,11 @@ shao-cli-tools/
         index.ts              ← 12 週打卡選單（打卡、今日／本週進度、策略管理）
         client.ts             ← checkin API client
         views.ts              ← 進度畫面、策略列表與表單、打卡流程
+      notes/
+        index.ts              ← 筆記工具選單（卡片、白板、登出）
+        client.ts             ← note_tool API client（JWT/PAT bearer 驗證）
+        auth.ts               ← 筆記工具登入流程（email+密碼、2FA、簽發 PAT）
+        views.ts              ← 卡片列表／詳情／表單、白板列表／詳情
   dist/                       ← tsc build 輸出（不納入版本控制）
   tests/
     unit/                     ← Vitest 單元測試（*.test.ts）
@@ -95,6 +100,7 @@ shao-cli-tools/
    - `docs/API/books.md`：書庫 API
    - `docs/API/chat.md`：AI 對話 API
    - `docs/API/checkin.md`：12 週打卡 API
+   - `docs/API/note-tool.md`：筆記工具 API
 
 `docs/sdd/idea.md` 只保留原始構想草稿，不具現行規範效力。
 
@@ -114,6 +120,7 @@ Base URL：`https://backend.instantcheeseshao.com`
 | 禱告日記 | `/prayer` |
 | AI 對話 | `/chat` |
 | 12 週打卡 | `/checkin` |
+| 筆記工具 | `/note_tool` |
 
 `src/lib/api.ts` 統一處理：
 - 設定 `Content-Type: application/json`
@@ -127,11 +134,14 @@ Base URL：`https://backend.instantcheeseshao.com`
 
 game-service 不需認證。其餘服務（good-calendar、bible、prayer、chat、checkin）共用同一組帳號，統一透過 `/auth` 的 cookie-based session（暱稱 + 6 位 PIN，或 email + 密碼）登入，登入邏輯統一放在 `src/lib/auth.ts`，各功能模組不得各自實作登入流程。
 
+例外：筆記工具（note_tool）有自己獨立的帳號系統（email + 密碼，可選 TOTP 2FA），採 `Authorization: Bearer <token>` 驗證。CLI 登入後會用 JWT 簽發長效 PAT（`ntp_` 開頭）並存入 session.json 的 `note_tool_token`，登入流程實作在 `src/features/notes/auth.ts`。
+
 Session 儲存路徑：`~/.config/shao/session.json`
 
 ```json
 {
-  "app_session": "<token>"
+  "app_session": "<token>",
+  "note_tool_token": "<ntp_ personal access token>"
 }
 ```
 

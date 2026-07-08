@@ -7,6 +7,7 @@ const SESSION_FILE = join(SESSION_DIR, 'session.json')
 
 interface SessionData {
   app_session?: string
+  note_tool_token?: string
 }
 
 function readSession(): SessionData {
@@ -43,5 +44,21 @@ export function setAppSession(token: string): void {
 export function clearAppSession(): void {
   const data = readSession()
   delete data.app_session
+  writeSession(data)
+}
+
+export function getNoteToolToken(): string | undefined {
+  return readSession().note_tool_token
+}
+
+export function setNoteToolToken(token: string): void {
+  const data = readSession()
+  data.note_tool_token = token
+  writeSession(data)
+}
+
+export function clearNoteToolToken(): void {
+  const data = readSession()
+  delete data.note_tool_token
   writeSession(data)
 }
